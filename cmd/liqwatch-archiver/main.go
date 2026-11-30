@@ -13,6 +13,7 @@ import (
 	"github.com/ronigooja/liqwatch/internal/config"
 	"github.com/ronigooja/liqwatch/internal/manifest"
 	"github.com/ronigooja/liqwatch/internal/pack"
+	"github.com/ronigooja/liqwatch/internal/retention"
 	"github.com/ronigooja/liqwatch/internal/webdav"
 	"io"
 	"log"
@@ -52,6 +53,13 @@ func run(ctx context.Context, cfg config.Config) error {
 }
 
 func runWithDAV(ctx context.Context, cfg config.Config, newDAV func(string, string, string) *webdav.Client) error {
+	if cfg.Archive.Mode == "local" {
+		release, err := retention.Lock(cfg)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	if err := os.MkdirAll(filepath.Dir(cfg.ManifestPath()), 0750); err != nil {
 		return err
 	}

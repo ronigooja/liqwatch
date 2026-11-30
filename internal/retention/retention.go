@@ -1,4 +1,4 @@
-package main
+package retention
 
 import (
 	"fmt"
@@ -8,31 +8,66 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ronigooja/liqwatch/internal/config"
 	"github.com/ronigooja/liqwatch/internal/manifest"
+	"golang.org/x/sys/unix"
 )
 
-var archiveUsage = func(path string) (float64, error) {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(path, &st); err != nil {
-		return 0, err
-	}
-	if st.Blocks == 0 {
-		return 0, nil
-	}
-	return float64(st.Blocks-st.Bfree) * 100 / float64(st.Blocks), nil
+type diskUsage struct {
+	free uint64
+	pct  float64
 }
 
-func retainLocal(cfg config.Config, s *manifest.SQLiteStore) error {
+var archiveUsage = func(path string) (diskUsage, error) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(path, &st); err != nil {
+		return diskUsage{}, err
+	}
+	return usage(uint64(st.Blocks), uint64(st.Bfree), uint64(st.Bavail), uint64(st.Bsize)), nil
+}
+
+func usage(blocks, bfree, bavail, size uint64) diskUsage {
+	used := blocks - bfree
+	usable := used + bavail
+	var pct float64
+	if usable != 0 {
+		pct = float64(used) * 100 / float64(usable)
+	}
+	return diskUsage{free: bavail * size, pct: pct}
+}
+
+// Lock serializes local archive and pack operations on the manifest filesystem.
+func Lock(cfg config.Config) (func(), error) {
+	dir := filepath.Dir(cfg.ManifestPath())
+	if err := os.MkdirAll(dir, 0750); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "retention.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN); _ = f.Close() }, nil
+}
+
+// Ensure applies safe retention if necessary and returns available unprivileged bytes.
+func Ensure(cfg config.Config, s *manifest.SQLiteStore, required uint64) (free uint64, err error) {
+	u, err := archiveUsage(cfg.PackDir())
+	if err != nil {
+		return 0, err
+	}
+	free = u.free
 	if !cfg.Archive.Retention {
-		return nil
+		return free, nil
 	}
 	// Inspect files even below the watermark: never silently adopt unknown packs.
 	newest := 0
-	err := filepath.WalkDir(cfg.PacksPath(), func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(cfg.PacksPath(), func(path string, d fs.DirEntry, err error) error {
 		if os.IsNotExist(err) && path == cfg.PacksPath() {
 			return nil
 		}
@@ -65,18 +100,15 @@ func retainLocal(cfg config.Config, s *manifest.SQLiteStore) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return free, err
 	}
-	pct, err := archiveUsage(cfg.PackDir())
-	if err != nil {
-		return err
-	}
-	if pct < float64(cfg.Archive.RetentionHighPct) {
-		return nil
+	pct := u.pct
+	if pct < float64(cfg.Archive.RetentionHighPct) && free >= required {
+		return free, nil
 	}
 	ps, err := s.ListByState(manifest.StateLocalDeleted)
 	if err != nil {
-		return err
+		return free, err
 	}
 	sort.Slice(ps, func(i, j int) bool {
 		a, b := ps[i], ps[j]
@@ -89,7 +121,7 @@ func retainLocal(cfg config.Config, s *manifest.SQLiteStore) error {
 		return a.Symbol < b.Symbol
 	})
 	days := 0
-	for i := 0; i < len(ps) && pct > float64(cfg.Archive.RetentionLowPct); {
+	for i := 0; i < len(ps) && (pct > float64(cfg.Archive.RetentionLowPct) || free < required); {
 		end := i + 1
 		for end < len(ps) && ps[end].Day == ps[i].Day {
 			end++
@@ -107,39 +139,39 @@ func retainLocal(cfg config.Config, s *manifest.SQLiteStore) error {
 		for _, p := range group {
 			raw, err := exists(rawDay(cfg, p))
 			if err != nil {
-				return err
+				return free, err
 			}
 			deleting, err := exists(rawDay(cfg, p) + ".deleting")
 			if err != nil {
-				return err
+				return free, err
 			}
 			if raw || deleting {
 				continue
 			}
 			day := fmt.Sprintf("%08d", p.Day)
 			if p.Path != filepath.Join(p.Venue, p.Symbol, day+".tar") && p.Path != filepath.Join(p.Venue, p.Symbol, day+".tar.zst") {
-				return fmt.Errorf("unsafe retention pack path %q", p.Path)
+				return free, fmt.Errorf("unsafe retention pack path %q", p.Path)
 			}
 			filename := filepath.Join(cfg.PacksPath(), p.Path)
 			st, err := os.Lstat(filename)
 			if err != nil && !os.IsNotExist(err) {
-				return err
+				return free, err
 			}
 			if err == nil {
 				if !st.Mode().IsRegular() {
-					return fmt.Errorf("unsafe retention file %s", filename)
+					return free, fmt.Errorf("unsafe retention file %s", filename)
 				}
 				if err = os.Remove(filename); err != nil {
-					return err
+					return free, err
 				}
 				freed += st.Size()
 				if err = syncParent(filename); err != nil {
-					return err
+					return free, err
 				}
 			}
 			// Missing file can be a crash after unlink and before state update.
 			if err = s.SetState(p.ID, manifest.StatePruned); err != nil {
-				return err
+				return free, err
 			}
 			count++
 		}
@@ -148,14 +180,34 @@ func retainLocal(cfg config.Config, s *manifest.SQLiteStore) error {
 		}
 		days++
 		log.Printf("local pruned day=%08d packs=%d bytes=%d", group[0].Day, count, freed)
-		pct, err = archiveUsage(cfg.PackDir())
+		u, err = archiveUsage(cfg.PackDir())
 		if err != nil {
-			return err
+			return free, err
 		}
+		pct, free = u.pct, u.free
 	}
-	if pct >= float64(cfg.Archive.RetentionHighPct) {
+	if required == 0 && pct >= float64(cfg.Archive.RetentionHighPct) {
 		log.Printf("WARNING local retention usage=%.1f%% remains above high=%d%% pruned_days=%d cap=%d", pct, cfg.Archive.RetentionHighPct, days, cfg.Archive.RetentionMaxDaysPerRun)
-		return fmt.Errorf("local retention: usage remains above high watermark")
+		return free, fmt.Errorf("local retention: usage remains above high watermark")
 	}
-	return nil
+	return free, nil
+}
+
+func rawDay(cfg config.Config, p manifest.Pack) string {
+	return filepath.Join(cfg.DataDir, "raw", p.Venue, p.Symbol, fmt.Sprintf("%08d", p.Day))
+}
+func exists(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+func syncParent(path string) error {
+	f, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/ronigooja/liqwatch/internal/config"
 	"github.com/ronigooja/liqwatch/internal/manifest"
 	"github.com/ronigooja/liqwatch/internal/pack"
+	"github.com/ronigooja/liqwatch/internal/retention"
 )
 
 func runLocal(ctx context.Context, cfg config.Config, s *manifest.SQLiteStore, now time.Time) error {
@@ -73,7 +74,7 @@ func runLocal(ctx context.Context, cfg config.Config, s *manifest.SQLiteStore, n
 		log.Printf("local deleted day=%s/%s/%08d members=%d source_bytes=%d", p.Venue, p.Symbol, p.Day, len(ms), memberBytes(ms))
 	}
 	log.Printf("local verified=%d would-delete=%d blocked=%d deleted=%d", verified, wouldDelete, blocked, deleted)
-	if err := retainLocal(cfg, s); err != nil {
+	if _, err := retention.Ensure(cfg, s, 0); err != nil {
 		return err
 	}
 	if failures != 0 {
