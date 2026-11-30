@@ -109,6 +109,79 @@ func validate(venue, symbol, day string) error {
 	return nil
 }
 
+// Inspect validates a closed day using the same rules as Pack and returns its file metadata.
+func Inspect(rawRoot, venue, symbol, day string, opts Options) ([]os.FileInfo, error) {
+	entries, _, _, err := eligible(rawRoot, venue, symbol, day, opts)
+	if err != nil {
+		return nil, err
+	}
+	infos := make([]os.FileInfo, 0, len(entries))
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil {
+			return nil, err
+		}
+		infos = append(infos, info)
+	}
+	return infos, nil
+}
+
+func eligible(rawRoot, venue, symbol, day string, opts Options) ([]os.DirEntry, bool, Options, error) {
+	if err := validate(venue, symbol, day); err != nil {
+		return nil, false, opts, err
+	}
+	if opts.Unit == "" {
+		opts.Unit = TarThenZstd
+	}
+	if opts.Unit != TarThenZstd && opts.Unit != ZstdThenTar {
+		return nil, false, opts, errors.New("invalid compression unit")
+	}
+	if opts.Level == 0 {
+		opts.Level = 3
+	}
+	if opts.QuietPeriod == 0 {
+		opts.QuietPeriod = 10 * time.Minute
+	}
+	if opts.QuietPeriod < 0 {
+		return nil, false, opts, errors.New("invalid quiet period")
+	}
+	if opts.Now.IsZero() {
+		opts.Now = time.Now()
+	}
+	if day >= opts.Now.UTC().Format("20060102") {
+		return nil, false, opts, ErrIncomplete
+	}
+	if opts.PackRoot == "" {
+		return nil, false, opts, errors.New("pack root is required")
+	}
+	dir := filepath.Join(rawRoot, venue, symbol, day)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, false, opts, err
+	}
+	if len(entries) == 0 {
+		return nil, false, opts, ErrIncomplete
+	}
+	hasCompressed := false
+	for _, e := range entries {
+		if !rawlog.IsRawPath(e.Name()) {
+			return nil, false, opts, fmt.Errorf("unsupported raw member %s", e.Name())
+		}
+		hasCompressed = hasCompressed || strings.HasSuffix(e.Name(), ".jsonl.zst")
+		info, err := e.Info()
+		if err != nil {
+			return nil, false, opts, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, false, opts, fmt.Errorf("non-regular member %s", e.Name())
+		}
+		if !info.ModTime().Before(opts.Now.Add(-opts.QuietPeriod)) {
+			return nil, false, opts, ErrIncomplete
+		}
+	}
+	return entries, hasCompressed, opts, nil
+}
+
 // Pack writes an atomic daily archive. Path in the result is relative to PackRoot.
 func Pack(rawRoot, venue, symbol, day string, opts Options) (Result, error) {
 	buf := make([]byte, 32<<10)
@@ -119,58 +192,11 @@ func Pack(rawRoot, venue, symbol, day string, opts Options) (Result, error) {
 
 func pack(rawRoot, venue, symbol, day string, opts Options, copyFile func(io.Writer, *os.File, int64) (int64, error)) (Result, error) {
 	var result Result
-	if err := validate(venue, symbol, day); err != nil {
-		return result, err
-	}
-	if opts.Unit == "" {
-		opts.Unit = TarThenZstd
-	}
-	if opts.Unit != TarThenZstd && opts.Unit != ZstdThenTar {
-		return result, errors.New("invalid compression unit")
-	}
-	if opts.Level == 0 {
-		opts.Level = 3
-	}
-	if opts.QuietPeriod == 0 {
-		opts.QuietPeriod = 10 * time.Minute
-	}
-	if opts.QuietPeriod < 0 {
-		return result, errors.New("invalid quiet period")
-	}
-	if opts.Now.IsZero() {
-		opts.Now = time.Now()
-	}
-	if day >= opts.Now.UTC().Format("20060102") {
-		return result, ErrIncomplete
-	}
-	if opts.PackRoot == "" {
-		return result, errors.New("pack root is required")
-	}
-	dir := filepath.Join(rawRoot, venue, symbol, day)
-	entries, err := os.ReadDir(dir)
+	entries, hasCompressed, opts, err := eligible(rawRoot, venue, symbol, day, opts)
 	if err != nil {
 		return result, err
 	}
-	if len(entries) == 0 {
-		return result, ErrIncomplete
-	}
-	hasCompressed := false
-	for _, e := range entries {
-		if !rawlog.IsRawPath(e.Name()) {
-			return result, fmt.Errorf("unsupported raw member %s", e.Name())
-		}
-		hasCompressed = hasCompressed || strings.HasSuffix(e.Name(), ".jsonl.zst")
-		info, err := e.Info()
-		if err != nil {
-			return result, err
-		}
-		if !info.Mode().IsRegular() {
-			return result, fmt.Errorf("non-regular member %s", e.Name())
-		}
-		if !info.ModTime().Before(opts.Now.Add(-opts.QuietPeriod)) {
-			return result, ErrIncomplete
-		}
-	}
+	dir := filepath.Join(rawRoot, venue, symbol, day)
 	// Transition days preserve every source byte, including plain members.
 	// No compressed input is sent through another compressor.
 	if hasCompressed {

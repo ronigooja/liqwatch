@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -123,5 +124,72 @@ func TestSeparateOutput(t *testing.T) {
 		if info.Mode().Perm() != 0750 {
 			t.Fatalf("directory %s mode=%o, want 750", rel, info.Mode().Perm())
 		}
+	}
+}
+
+func TestLocalCapacityPlansOnlyEligible(t *testing.T) {
+	root := t.TempDir()
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("20060102")
+	today := time.Now().UTC().Format("20060102")
+	for _, x := range []struct {
+		sym, day string
+		size     int
+	}{{"eligible", yesterday, 4}, {"known", yesterday, 100000}, {"today", today, 100000}} {
+		p := filepath.Join(root, "raw", "v", x.sym, x.day, "trade.a.jsonl")
+		if err := os.MkdirAll(filepath.Dir(p), 0750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, make([]byte, x.size), 0640); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config.Config{DataDir: root, Archive: config.Archive{Mode: "local"}, Pack: config.Pack{Unit: "tar_then_zstd", QuietMinutes: 10}}
+	if err := os.MkdirAll(filepath.Dir(cfg.ManifestPath()), 0750); err != nil {
+		t.Fatal(err)
+	}
+	s, err := manifest.Open(cfg.ManifestPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	day, _ := strconv.Atoi(yesterday)
+	if err := s.RegisterPack(manifest.Pack{Venue: "v", Symbol: "known", Day: day, Path: filepath.Join("v", "known", yesterday+".tar.zst"), State: manifest.StateClosed, ClosedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	oldEnsure, oldLock := ensureCapacity, lockRetention
+	defer func() { ensureCapacity = oldEnsure; lockRetention = oldLock }()
+	lockRetention = func(config.Config) (func(), error) { return func() {}, nil }
+	var required uint64
+	ensureCapacity = func(_ config.Config, _ *manifest.SQLiteStore, n uint64) (uint64, error) { required = n; return 0, nil }
+	if err := run(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if required != (1<<20)+16384+4 {
+		t.Fatalf("required = %d", required)
+	}
+	if _, err := os.Stat(cfg.PacksPath()); !os.IsNotExist(err) {
+		t.Fatalf("packs changed: %v", err)
+	}
+	for _, x := range []struct {
+		sym, day string
+		size     int
+	}{{"eligible", yesterday, 4}, {"known", yesterday, 100000}, {"today", today, 100000}} {
+		info, err := os.Stat(filepath.Join(root, "raw", "v", x.sym, x.day, "trade.a.jsonl"))
+		if err != nil || info.Size() != int64(x.size) {
+			t.Fatalf("raw changed: %v %v", info, err)
+		}
+	}
+	s, err = manifest.Open(cfg.ManifestPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	packs, err := s.ListByState(manifest.StateClosed)
+	if err != nil || len(packs) != 1 || packs[0].Symbol != "known" {
+		t.Fatalf("manifest changed: %+v %v", packs, err)
 	}
 }
