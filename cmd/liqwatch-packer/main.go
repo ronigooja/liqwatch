@@ -191,7 +191,7 @@ func runLocal(cfg config.Config) error {
 					skipped++
 					continue
 				}
-				infos, err := pack.Inspect(raw, v.Name(), sym.Name(), d.Name(), opts)
+				unit, infos, err := pack.Inspect(raw, v.Name(), sym.Name(), d.Name(), opts)
 				if errors.Is(err, pack.ErrIncomplete) {
 					skipped++
 					continue
@@ -199,20 +199,22 @@ func runLocal(cfg config.Config) error {
 				if err != nil {
 					return err
 				}
-				// Bound compression expansion generously, plus tar headers, PAX records,
-				// filesystem allocation and directory/manifest growth. Saturate on overflow.
+				// Per-member allowance covers tar padding, PAX headers, and allocation rounding.
+				// Legacy compression gets extra expansion headroom; stored tar does not.
 				var batchBytes, largest uint64
 				for _, info := range infos {
 					n := uint64(info.Size())
-					n = addBound(n, n/8)
+					if unit != pack.StoredTar {
+						n = addBound(n, n/8)
+					}
 					n = addBound(n, 16384)
 					batchBytes = addBound(batchBytes, n)
 					if n > largest {
 						largest = n
 					}
 				}
-				required = addBound(required, addBound(batchBytes, 1<<20))
-				if cfg.Pack.Unit == pack.ZstdThenTar && largest > maxSpool {
+				required = addBound(required, addBound(batchBytes, 16<<10))
+				if unit == pack.ZstdThenTar && largest > maxSpool {
 					maxSpool = largest
 				}
 				plan = append(plan, batch{v.Name(), sym.Name(), d.Name()})
@@ -223,7 +225,8 @@ func runLocal(cfg config.Config) error {
 		fmt.Printf("packed=0 skipped=%d\n", skipped)
 		return nil
 	}
-	required = addBound(required, maxSpool)
+	// Fixed batch allowance covers SQLite and allocator slack for this workload.
+	required = addBound(addBound(required, maxSpool), 64<<20)
 	free, err := ensureCapacity(cfg, s, required)
 	if err != nil {
 		return err

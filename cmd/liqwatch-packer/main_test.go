@@ -168,7 +168,7 @@ func TestLocalCapacityPlansOnlyEligible(t *testing.T) {
 	if err := run(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if required != (1<<20)+16384+4 {
+	if required != (64<<20)+(16<<10)+16384+4 {
 		t.Fatalf("required = %d", required)
 	}
 	if _, err := os.Stat(cfg.PacksPath()); !os.IsNotExist(err) {
@@ -191,5 +191,45 @@ func TestLocalCapacityPlansOnlyEligible(t *testing.T) {
 	packs, err := s.ListByState(manifest.StateClosed)
 	if err != nil || len(packs) != 1 || packs[0].Symbol != "known" {
 		t.Fatalf("manifest changed: %+v %v", packs, err)
+	}
+}
+
+func TestStoredTarCapacityBound(t *testing.T) {
+	root := t.TempDir()
+	day := time.Now().UTC().AddDate(0, 0, -1).Format("20060102")
+	dir := filepath.Join(root, "raw", "v", "BTC", day)
+	if err := os.MkdirAll(dir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	const size = 2 << 20
+	for _, name := range []string{"trade.a.jsonl.zst", "trade.b.jsonl"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, make([]byte, size), 0640); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config.Config{DataDir: root, Archive: config.Archive{Mode: "local"}, Pack: config.Pack{Unit: "zstd_then_tar", QuietMinutes: 10}}
+	oldEnsure, oldLock := ensureCapacity, lockRetention
+	defer func() { ensureCapacity, lockRetention = oldEnsure, oldLock }()
+	lockRetention = func(config.Config) (func(), error) { return func() {}, nil }
+	var required uint64
+	ensureCapacity = func(_ config.Config, _ *manifest.SQLiteStore, n uint64) (uint64, error) { required = n; return n, nil }
+	if err := run(cfg); err != nil {
+		t.Fatal(err)
+	}
+	want := uint64(64<<20) + 16<<10 + 2*(size+(16<<10))
+	if required != want {
+		t.Fatalf("stored tar bound=%d, want %d (no compression or spool allowance)", required, want)
+	}
+	info, err := os.Stat(filepath.Join(cfg.PacksPath(), "v", "BTC", day+".tar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uint64(info.Size()) > required-(64<<20) {
+		t.Fatalf("tar size %d exceeds archive allocation bound %d", info.Size(), required-(64<<20))
 	}
 }
