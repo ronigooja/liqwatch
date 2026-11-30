@@ -2,6 +2,8 @@
 
 Purpose: partially supersede deletion, retention and unit consequences of [0029](0029-local-archive-no-webdav.md); retain its local-only archive choice.
 
+Status: capacity-measurement and pre-package capacity behavior are superseded by [0031](0031-pre-package-capacity.md); other decisions in this record remain in force.
+
 Date: 2026-11-17
 
 ## Decision
