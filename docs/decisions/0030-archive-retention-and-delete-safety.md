@@ -11,7 +11,7 @@ Date: 2026-11-17
 - Verified in [local archiver](../../cmd/liqwatch-archiver/local.go): fully verify, persist `local_deleting` and observed size/mtime evidence, exclusively rename the raw day to sibling `<day>.deleting`, recheck all members without hashing, then remove it.
 - Verified: changed content blocks removal; restore only with a no-replace rename. A recreated original path is never overwritten; the renamed directory remains blocked and is reported loudly.
 - Verified: reconcile deletion intent before each normal pass; missing both paths completes deletion, original-only retries full verification, renamed paths recheck before removal. A durable post-recheck flag permits missing members after interrupted removal.
-- Verified in [retention](../../cmd/liqwatch-archiver/retention.go): local capacity retention defaults enabled, starts at 90%, stops at 80%, processes oldest UTC days first, at most three days/run; thresholds and cap are configurable.
+- Verified in [retention](../../internal/retention/retention.go): local capacity retention defaults enabled, starts at 90%, stops at 80%, processes oldest UTC days first, at most three days/run; thresholds and cap are configurable.
 - Verified: prune only `local_deleted` packs without either raw path; retain newest on-disk day and unknown files. Keep manifest/member history as `pruned`. Remaining usage >= high warns and exits nonzero.
 - Verified in [units](../../deploy/): packer/local archive/checks require the HDD mount and root raw path; only HDD has a mount-point condition. Recorder/poller require the root path, not a mount point; legacy WebDAV units are unchanged.
 
