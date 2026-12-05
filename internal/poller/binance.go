@@ -254,7 +254,11 @@ func (b *Binance) requestPage(ctx context.Context, name, sym string, start, end 
 		out := make([]Record, 0, len(entries))
 		var allowed map[string]bool
 		if b.Scheduler != nil {
-			allowed = snapshotScope(b.Symbols)
+			scope := b.Scheduler.Universe
+			if scope == nil {
+				scope = b.Symbols
+			}
+			allowed = snapshotScope(scope)
 		}
 		for _, entry := range entries {
 			var x struct{ Symbol string }

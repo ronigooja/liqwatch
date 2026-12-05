@@ -50,7 +50,7 @@ func TestRegisteredSplitSnapshotScope(t *testing.T) {
 				}))
 				defer srv.Close()
 				mapPath := filepath.Join(t.TempDir(), "map.toml")
-				if err := os.WriteFile(mapPath, []byte("[[pair]]\nbinance='BTCUSDT'\nvenue='gate'\nsymbol='BTC_USDT'\nexp10=0\nstatus='auto'\n[[pair]]\nbinance='ETHUSDT'\nvenue='gate'\nsymbol='ETH_USDT'\nexp10=0\nstatus='reviewed'\n[[pair]]\nbinance='DELISTEDUSDT'\nvenue='gate'\nsymbol='DELISTED_USDT'\nexp10=0\nstatus='rejected'\n"), 0600); err != nil {
+				if err := os.WriteFile(mapPath, []byte("binance_symbols=['BTCUSDT','ETHUSDT','DELISTEDUSDT']\n[[pair]]\nbinance='BTCUSDT'\nvenue='gate'\nsymbol='BTC_USDT'\nexp10=0\nstatus='auto'\n[[pair]]\nbinance='ETHUSDT'\nvenue='gate'\nsymbol='ETH_USDT'\nexp10=0\nstatus='reviewed'\n[[pair]]\nbinance='DELISTEDUSDT'\nvenue='gate'\nsymbol='DELISTED_USDT'\nexp10=0\nstatus='rejected'\n"), 0600); err != nil {
 					t.Fatal(err)
 				}
 				selected := []string(nil)

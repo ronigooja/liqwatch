@@ -80,7 +80,7 @@ func run(cfg *config.Config, instance string) error {
 	if err != nil {
 		return fmt.Errorf("symbols: %w", err)
 	}
-	if name != "binance" {
+	{
 		m, err := venuemap.Load(cfg.Collect.MapPath)
 		if err != nil {
 			return fmt.Errorf("venue map %q: %w", cfg.Collect.MapPath, err)

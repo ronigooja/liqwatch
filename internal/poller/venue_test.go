@@ -129,7 +129,7 @@ func TestBinanceRequestsCarryUserAgent(t *testing.T) {
 	rec := &uaRecorder{}
 	server := httptest.NewServer(http.HandlerFunc(rec.handler))
 	defer server.Close()
-	cfg := PollConfig{Venues: map[string]VenueConfig{"binance": {BaseURL: server.URL}}}
+	cfg := PollConfig{MapPath: writeBinanceMap(t), Venues: map[string]VenueConfig{"binance": {BaseURL: server.URL}}}
 	_, channels, err := NewVenue("binance", cfg, Deps{Doer: server.Client(), Clock: &fakeClock{time.Now()}})
 	if err != nil {
 		t.Fatal(err)
@@ -149,12 +149,12 @@ func TestBinanceKeepsLegacyConfigAndExchangeInfoUniverse(t *testing.T) {
 		fmt.Fprint(w, `{"symbols":[{"symbol":"BTCUSDT","contractType":"PERPETUAL","status":"TRADING","quoteAsset":"USDT"}]}`)
 	}))
 	defer server.Close()
-	cfg := PollConfig{BaseURL: server.URL, MapPath: "/does/not/exist.toml", Periods: map[string]string{"fundingRate": "1h"}, RPS: map[string]float64{"fundingRate": 5}}
+	cfg := PollConfig{BaseURL: server.URL, MapPath: writeBinanceMap(t), Periods: map[string]string{"fundingRate": "1h"}, RPS: map[string]float64{"fundingRate": 5}}
 	sink := &memorySink{}
 	clock := &fakeClock{time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	env, channels, err := NewVenue("binance", cfg, Deps{Doer: server.Client(), Clock: clock, Sink: sink})
 	if err != nil {
-		t.Fatalf("binance must not need the venue map: %v", err)
+		t.Fatal(err)
 	}
 	for _, c := range channels {
 		if c.Name == "fundingRate" && (c.Period != time.Hour || c.RPS != 5 || c.Daily) {
@@ -163,6 +163,10 @@ func TestBinanceKeepsLegacyConfigAndExchangeInfoUniverse(t *testing.T) {
 	}
 	s, _ := NewScheduler(channels, sink, clock, "", env.WeightPerMinute)
 	env.Bind(s)
+	s.SetSymbols([]string{"BTCUSDT", "REMOVEDUSDT"})
+	if got := env.Universe(); len(got) != 1 || got[0] != "BTCUSDT" {
+		t.Fatalf("stale state universe: %v", got)
+	}
 	if _, err = s.Step(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -228,4 +232,22 @@ func TestHistoryChannelEndToEnd(t *testing.T) {
 	if len(sink.records) != 22 || s.RowTimestamp("fake", "oi", "BTCUSDT") != now.Add(-3*step5).UnixMilli() {
 		t.Fatalf("records=%d cursor=%d", len(sink.records), s.RowTimestamp("fake", "oi", "BTCUSDT"))
 	}
+}
+
+func writeBinanceMap(t *testing.T, symbols ...string) string {
+	t.Helper()
+	if len(symbols) == 0 {
+		symbols = []string{"BTCUSDT", "ETHUSDT"}
+	}
+	path := filepath.Join(t.TempDir(), "map.toml")
+	var b strings.Builder
+	b.WriteString("binance_symbols = [")
+	for _, sym := range symbols {
+		fmt.Fprintf(&b, "%q,", sym)
+	}
+	b.WriteString("]\n")
+	if err := os.WriteFile(path, []byte(b.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

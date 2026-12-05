@@ -27,7 +27,7 @@ func TestBinanceRetryAfterStartsAtSlowResponse(t *testing.T) {
 				}
 				return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {value}}, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 			})
-			env, registered, err := NewVenue("binance", PollConfig{}, Deps{Doer: doer, Clock: clock})
+			env, registered, err := NewVenue("binance", PollConfig{MapPath: writeBinanceMap(t)}, Deps{Doer: doer, Clock: clock})
 			if err != nil {
 				t.Fatal(err)
 			}

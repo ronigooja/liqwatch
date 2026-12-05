@@ -6,6 +6,16 @@ import (
 	"github.com/ronigooja/liqwatch/internal/venuemap"
 )
 
+func TestRegenerationRestrictsPairs(t *testing.T) {
+	current := []venuemap.Pair{{Binance: "AUSDT", Venue: "gate", Symbol: "A_USDT", Status: "reviewed"}, {Binance: "REMOVEDUSDT", Venue: "gate", Symbol: "OLD_USDT", Status: "reviewed"}}
+	proposed := []venuemap.Pair{{Binance: "AUSDT", Venue: "gate", Symbol: "A_USDT", Status: "auto"}, {Binance: "REMOVEDUSDT", Venue: "gate", Symbol: "REMOVED_USDT", Status: "auto"}}
+	merged, _ := merge(current, proposed, map[string]bool{"gate": true})
+	got := restrictPairs(merged, []string{"AUSDT"})
+	if len(got) != 1 || got[0] != current[0] {
+		t.Fatalf("regenerated: %+v", got)
+	}
+}
+
 func TestNormalize(t *testing.T) {
 	for in, want := range map[string]string{"1000PEPE": "PEPE", "1MBABYDOGE": "BABYDOGE", "kSHIB": "SHIB", "XBT": "BTC", "ETH": "ETH"} {
 		if got := normalize(in); got != want {

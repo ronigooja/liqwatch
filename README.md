@@ -29,6 +29,7 @@ Read only what the task needs.
 | [docs/packing-results.md](docs/packing-results.md) | Results | Recorder baseline, page-cache and second-pass compression measurements | Reviewing packer memory or compression policy |
 | [docs/data-recording.md](docs/data-recording.md) | Design | P0 recording design | Working on data capture or storage |
 | [docs/universe.md](docs/universe.md) | Design | Instrument tiers and selection rules | Choosing symbols or tiers |
+| [docs/decisions/0032-open-interest-universe.md](docs/decisions/0032-open-interest-universe.md) | Decisions | Recorded open-interest universe | Changing recording scope |
 | [docs/labels-and-evaluation.md](docs/labels-and-evaluation.md) | Design | Labels, leakage rules, metrics, trading-cost evaluation | Building labels, backtests, or metrics |
 | [docs/models.md](docs/models.md) | Design | Model tasks, baselines, feature layers, ablation rule | Working on modeling |
 | [docs/trading-and-risk.md](docs/trading-and-risk.md) | Design | Fill simulation, execution, risk controls | Working on strategy or execution |

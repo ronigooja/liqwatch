@@ -10,7 +10,7 @@ Venue scope: [adapters](venue-adapters.md).
 | In | Out |
 |---|---|
 | Seven venues: Binance, Bybit, OKX, Bitget, Gate, MEXC, KuCoin | DEXes, order books, quotes (`bookTicker`) |
-| Per venue, only the coins that match the 522 Binance USDT perpetuals in TRADING status | `TRADIFI_PERPETUAL` contracts (gold, oil, stocks) |
+| Per venue, the mapped subset of the [selected Binance universe](decisions/0032-open-interest-universe.md) | `TRADIFI_PERPETUAL` contracts (gold, oil, stocks) |
 
 Raw venue symbol names are kept in paths. Mapping (`1000PEPE` to `PEPE`, `XBT` to `BTC`, scale prefixes) is a separate reviewed table and is not applied at recording time.
 

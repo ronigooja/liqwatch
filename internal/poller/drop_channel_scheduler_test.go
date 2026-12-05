@@ -72,6 +72,9 @@ func TestDroppedRESTChannelsNeverRequestThroughScheduler(t *testing.T) {
 				clock := &fakeClock{time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
 				sink := &memorySink{}
 				cfg := PollConfig{MapPath: writeMap(t), Venues: map[string]VenueConfig{venue: {BaseURL: server.URL}}}
+				if venue == "binance" {
+					cfg.MapPath = writeBinanceMap(t)
+				}
 				env, registered, err := NewVenue(venue, cfg, Deps{Doer: server.Client(), Clock: clock, Sink: sink})
 				if err != nil {
 					t.Fatal(err)

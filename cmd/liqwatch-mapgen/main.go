@@ -86,6 +86,9 @@ func run() error {
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("existing map: %w", err)
 	}
+	if m == nil || len(m.BinanceSymbols) == 0 {
+		return fmt.Errorf("existing map must contain binance_symbols")
+	}
 	f := &httpFetcher{client: &http.Client{Timeout: *timeout}}
 	bn, err := discover(f, "binance")
 	if err != nil {
@@ -109,7 +112,8 @@ func run() error {
 		proposals = append(proposals, propose(bn, symbols, v)...)
 	}
 	pairs, changes := merge(current, proposals, selected)
-	b, err := toml.Marshal(venuemap.Map{Pairs: pairs})
+	pairs = restrictPairs(pairs, m.BinanceSymbols)
+	b, err := toml.Marshal(venuemap.Map{BinanceSymbols: m.BinanceSymbols, Pairs: pairs})
 	if err != nil {
 		return err
 	}
@@ -130,6 +134,20 @@ func run() error {
 		}
 	}
 	return nil
+}
+
+func restrictPairs(pairs []venuemap.Pair, symbols []string) []venuemap.Pair {
+	allowed := map[string]bool{}
+	for _, symbol := range symbols {
+		allowed[symbol] = true
+	}
+	var out []venuemap.Pair
+	for _, p := range pairs {
+		if allowed[p.Binance] {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 func main() {
 	if err := run(); err != nil {

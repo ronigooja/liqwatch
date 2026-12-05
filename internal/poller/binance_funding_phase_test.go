@@ -12,7 +12,7 @@ import (
 )
 
 func TestBinanceRegisteredHistoryClassification(t *testing.T) {
-	_, channels, err := NewVenue("binance", PollConfig{}, Deps{})
+	_, channels, err := NewVenue("binance", PollConfig{MapPath: writeBinanceMap(t)}, Deps{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestBinanceFundingStartupAndPersistedDailyPhases(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			cfg := PollConfig{BaseURL: server.URL, BracketsURL: server.URL + "/brackets"}
+			cfg := PollConfig{MapPath: writeBinanceMap(t, symbols...), BaseURL: server.URL, BracketsURL: server.URL + "/brackets"}
 			path := filepath.Join(t.TempDir(), "state.json")
 			build := func() *Scheduler {
 				// Recreate through the registered factory on restart, not synthetic channels.

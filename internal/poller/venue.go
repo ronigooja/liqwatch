@@ -202,7 +202,38 @@ func NewVenue(name string, cfg PollConfig, d Deps) (*Env, []Channel, error) {
 		e.BaseURL = entry.baseURL
 	}
 	e.BaseURL = strings.TrimRight(e.BaseURL, "/")
+	var binanceScope []string
+	if name == "binance" {
+		path := cfg.MapPath
+		if path == "" {
+			path = defaultMapPath
+		}
+		m, err := venuemap.Load(path)
+		if err != nil {
+			return nil, nil, fmt.Errorf("venue map for %s: %w", name, err)
+		}
+		binanceScope = m.Symbols(name)
+		if len(binanceScope) == 0 {
+			return nil, nil, fmt.Errorf("venue map for %s: empty Binance universe", name)
+		}
+	}
 	channels := entry.factory(e)
+	if name == "binance" {
+		discovered := e.Universe
+		allowed := map[string]bool{}
+		for _, symbol := range binanceScope {
+			allowed[symbol] = true
+		}
+		e.Universe = func() []string {
+			var out []string
+			for _, symbol := range discovered() {
+				if allowed[symbol] {
+					out = append(out, symbol)
+				}
+			}
+			return out
+		}
+	}
 	if e.Universe == nil {
 		path := cfg.MapPath
 		if path == "" {

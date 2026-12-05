@@ -6,6 +6,8 @@ Verified: deployment enablement is qualified by [0021](0021-gate-archiver-deleti
 
 Verified: [0027](0027-pack-of-compressed-members.md) supersedes the container compression choice for days containing live-compressed members; the upload/retention unit remains daily.
 
+Verified: [0032](0032-open-interest-universe.md) supersedes the all-Binance-symbol recording scope only.
+
 ## Decision
 
 Verified: [0029](0029-local-archive-no-webdav.md) supersedes the WebDAV destination and local pack deletion for the local recorder; daily grouping is unchanged.

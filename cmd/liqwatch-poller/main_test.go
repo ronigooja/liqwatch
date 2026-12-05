@@ -24,7 +24,11 @@ func TestOnce(t *testing.T) {
 	defer server.Close()
 	dir := t.TempDir()
 	config := filepath.Join(dir, "config.toml")
-	text := fmt.Sprintf("data_dir = %q\n[poller]\nbase_url = %q\nbrackets_url = %q\n", dir, server.URL, server.URL+"/brackets")
+	mapPath := filepath.Join(dir, "map.toml")
+	if err := os.WriteFile(mapPath, []byte("binance_symbols=['币安人生USDT','BTC-USDT-SWAP']\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	text := fmt.Sprintf("data_dir = %q\n[poller]\nmap_path = %q\nbase_url = %q\nbrackets_url = %q\n", dir, mapPath, server.URL, server.URL+"/brackets")
 	if err := os.WriteFile(config, []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +68,11 @@ func TestSelectedSymbols(t *testing.T) {
 	defer server.Close()
 	dir := t.TempDir()
 	config := filepath.Join(dir, "config.toml")
-	text := fmt.Sprintf("data_dir = %q\n[poller]\nbase_url = %q\nbrackets_url = %q\n", dir, server.URL, server.URL+"/brackets")
+	mapPath := filepath.Join(dir, "map.toml")
+	if err := os.WriteFile(mapPath, []byte("binance_symbols=['币安人生USDT','BTC-USDT-SWAP']\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	text := fmt.Sprintf("data_dir = %q\n[poller]\nmap_path = %q\nbase_url = %q\nbrackets_url = %q\n", dir, mapPath, server.URL, server.URL+"/brackets")
 	if err := os.WriteFile(config, []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}

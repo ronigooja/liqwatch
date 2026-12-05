@@ -21,7 +21,8 @@ type Pair struct {
 
 // Map contains validated mapping proposals.
 type Map struct {
-	Pairs []Pair `toml:"pair"`
+	BinanceSymbols []string `toml:"binance_symbols,omitempty"`
+	Pairs          []Pair   `toml:"pair"`
 }
 
 func usable(p Pair) bool { return p.Status == "auto" || p.Status == "reviewed" }
@@ -37,8 +38,18 @@ func Load(path string) (*Map, error) {
 		return nil, fmt.Errorf("decode venue map: %w", err)
 	}
 	seen := map[string]bool{}
+	allowed := map[string]bool{}
+	for _, symbol := range m.BinanceSymbols {
+		if symbol == "" || allowed[symbol] {
+			return nil, fmt.Errorf("empty or duplicate Binance symbol %q", symbol)
+		}
+		allowed[symbol] = true
+	}
 	accepted := map[string]bool{}
 	for _, p := range m.Pairs {
+		if len(allowed) > 0 && !allowed[p.Binance] {
+			return nil, fmt.Errorf("pair outside Binance universe: %s", p.Binance)
+		}
 		switch p.Venue {
 		case "bybit", "okx", "bitget", "gate", "mexc", "kucoin":
 		default:
@@ -70,6 +81,11 @@ func Load(path string) (*Map, error) {
 
 // Symbols returns the sorted usable venue symbols.
 func (m *Map) Symbols(venue string) []string {
+	if venue == "binance" {
+		out := append([]string(nil), m.BinanceSymbols...)
+		sort.Strings(out)
+		return out
+	}
 	var out []string
 	for _, p := range m.Pairs {
 		if p.Venue == venue && usable(p) {

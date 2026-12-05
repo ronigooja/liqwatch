@@ -8,12 +8,13 @@ import (
 
 // Filter keeps symbols with usable mappings, preserving venue symbol names and order.
 func Filter(syms []Symbol, m *venuemap.Map, venueName string) []Symbol {
-	if venueName == "binance" {
-		return syms
+	allowed := map[string]bool{}
+	for _, s := range m.Symbols(venueName) {
+		allowed[s] = true
 	}
 	var out []Symbol
 	for _, s := range syms {
-		if _, ok := m.Binance(venueName, s); ok {
+		if allowed[s] {
 			out = append(out, s)
 		}
 	}
